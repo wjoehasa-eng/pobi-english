@@ -223,7 +223,7 @@
     else { S.saved[id] = nowISO(); on = true; }
     save();
     rerender();
-    toast(on ? '⭐ 저장했어요 · 홈의 ‘저장한 표현’에 모았어요' : '저장을 해제했어요');
+    toast(on ? '⭐ 저장했어요 · 홈에서 모아 봐요' : '저장을 해제했어요');
   }
   /* 저장 id → 문장(롤플레이 턴 `s6-01#2` 포함) */
   function savedItem(id) {
@@ -1463,8 +1463,8 @@
     var sc = $('#train') ? $('#train').scrollTop : 0;
     renderTrain();
     if ($('#train')) $('#train').scrollTop = sc;
-    toast(v === 'o' ? '⭕ 확실 — 복습 간격을 늘렸어요' :
-      v === 't' ? '🔺 애매 — 내일 다시 복습해요' : '❌ 다시 — 내일 집중 복습해요');
+    toast(v === 'o' ? '⭕ 확실 — 다음 복습은 더 뒤로' :
+      v === 't' ? '🔺 애매 — 내일 다시 만나요' : '❌ 다시 — 내일 집중 복습');
   }
 
   function updateStreak() {
