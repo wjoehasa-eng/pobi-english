@@ -4,6 +4,8 @@
 블루이·페파피그 수준의 실제 가정 구어체만 담았고, 토스 앱처럼 밝은 회색 배경 · 흰 카드 · 파란 포인트로
 한 화면에 한 가지에만 집중하도록 만들었습니다.
 
+▶ **바로 쓰기: <https://wjoehasa-eng.github.io/pobi-english/>**
+
 - 앱: `index.html` (설치형 PWA, 오프라인 동작)
 - 저장: 폰 브라우저(IndexedDB 아닌 localStorage) → 원하면 내 구글 시트와 자동 동기화
 - 개인정보: 코드에 이름 · 학교 · 연락처 · 시트 ID · 웹앱 주소가 **하나도** 없습니다
@@ -148,7 +150,16 @@ LD_LIBRARY_PATH=/workspace/tmp/chlibs/usr/lib/x86_64-linux-gnu \
 
 ## 7. 배포 메모
 
-GitHub 앱 권한으로는 저장소 생성·Pages 활성화가 403으로 막혀 있습니다.
-저장소를 만든 뒤 이 폴더를 푸시하고, Pages를 `main / (root)`로 켜면 됩니다.
-공개 저장소에는 위 파일 그대로(개인정보 0건) 올려도 안전합니다.
+- 저장소: <https://github.com/wjoehasa-eng/pobi-english> (public, `main`)
+- 사이트: <https://wjoehasa-eng.github.io/pobi-english/> — Pages 게시 브랜치는 **`gh-pages`**
+  (GitHub 앱 권한이 Pages API를 막아 `main`을 소스로 지정하지 못해, `gh-pages` 브랜치 푸시로 활성화됨)
+- 수정 후 배포:
+
+  ```bash
+  git push origin main
+  git push origin main:gh-pages   # 게시 브랜치 미러
+  ```
+- `main`을 게시 소스로 쓰고 싶으면 저장소 **Settings → Pages → Branch: `main` /(root)** 로 한 번만 바꾸면 됩니다.
+  (그 뒤로는 `gh-pages` 미러 푸시가 필요 없습니다.)
+- 공개 저장소에는 위 파일 그대로(개인정보 0건) 올려도 안전합니다.
 시트 웹앱 주소는 **절대** 코드에 넣지 말고, 설정 화면 또는 `#s=` 링크로만 전달하세요.
