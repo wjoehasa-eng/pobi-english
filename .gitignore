@@ -1,0 +1,10 @@
+# 로컬 미리보기 · 화면 점검 캡처 (저장소에는 올리지 않음)
+_preview_*.png
+_preview_animation.gif
+_shot_*.png
+
+# 생성물 · 캐시
+__pycache__/
+*.pyc
+.DS_Store
+tools/content_dump.txt

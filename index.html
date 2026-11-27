@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=5">
+<title>포비 잉글리시 — 해외육아 영작 훈련</title>
+<meta name="description" content="6개월 뒤 해외 육아를 위한 하루 3문장 영작 훈련. 블루이·페파피그 수준의 실제 생활 영어.">
+<meta name="theme-color" content="#F2F4F6">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="포비 잉글리시">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">P</div>
+      <div class="brand-name">포비 <span>잉글리시</span></div>
+    </div>
+    <div class="top-actions">
+      <div class="pill" id="hdr-streak"><span class="hot">🔥</span>0일</div>
+    </div>
+  </header>
+
+  <main>
+    <section class="screen" id="scr-home"></section>
+    <section class="screen" id="scr-dict" hidden></section>
+    <section class="screen" id="scr-stats" hidden></section>
+    <section class="screen" id="scr-set" hidden></section>
+  </main>
+
+  <nav class="tabbar" aria-label="주요 화면">
+    <button class="tab on" data-act="tab" data-tab="home">
+      <svg viewBox="0 0 24 24"><path d="M3.2 10.6 12 3.4l8.8 7.2"/><path d="M5.6 9.6V20h12.8V9.6"/><path d="M10 20v-5.2h4V20"/></svg>
+      <span>홈</span><i class="dot"></i>
+    </button>
+    <button class="tab" data-act="tab" data-tab="dict">
+      <svg viewBox="0 0 24 24"><path d="M12 6.6C10 4.9 7 4.6 4 5.1v13.2c3-.5 6-.2 8 1.5 2-1.7 5-2 8-1.5V5.1c-3-.5-6-.2-8 1.5z"/><path d="M12 6.6v13.2"/></svg>
+      <span>도감</span><i class="dot"></i>
+    </button>
+    <button class="tab" data-act="tab" data-tab="stats">
+      <svg viewBox="0 0 24 24"><path d="M4 20V11"/><path d="M9.3 20V5.5"/><path d="M14.7 20v-8.5"/><path d="M20 20V8"/><path d="M2.8 20h18.4"/></svg>
+      <span>통계</span><i class="dot"></i>
+    </button>
+    <button class="tab" data-act="tab" data-tab="set">
+      <svg viewBox="0 0 24 24"><path d="M4 7h10"/><path d="M18 7h2"/><circle cx="16" cy="7" r="2"/><path d="M4 12h4"/><path d="M12 12h8"/><circle cx="10" cy="12" r="2"/><path d="M4 17h10"/><path d="M18 17h2"/><circle cx="16" cy="17" r="2"/></svg>
+      <span>설정</span><i class="dot"></i>
+    </button>
+  </nav>
+</div>
+
+<div id="train" class="train" hidden></div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<noscript>
+  <div style="padding:24px;text-align:center;font-family:sans-serif">
+    이 앱은 자바스크립트가 필요해요. 브라우저 설정에서 자바스크립트를 켜 주세요.
+  </div>
+</noscript>
+
+<script src="data.js"></script>
+<script src="scenes.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

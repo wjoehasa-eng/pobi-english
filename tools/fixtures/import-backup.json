@@ -1,0 +1,20 @@
+{
+  "app": "pobi-english",
+  "version": "1.0.0",
+  "exportedAt": "2026-11-26T10:00:00.000Z",
+  "state": {
+    "v": 1,
+    "xp": 25,
+    "streak": { "days": 3, "last": "2026-11-26", "best": 3 },
+    "progress": { "s1-01": { "correct": 2, "wrong": 0, "chip": 1, "last": "2026-11-26" } },
+    "attempts": [
+      { "id": "imp1", "ts": "2026-11-26T10:00:00.000Z", "day": "2026-11-26", "q": "s1-01",
+        "stage": 1, "pat": "put", "mode": "type", "ok": true, "score": 100, "ans": "Put your shoes on", "hint": false }
+    ],
+    "srs": { "s1-01": { "box": 1, "due": "2026-11-27", "last": "2026-11-26" } },
+    "daily": { "2026-11-26": { "done": ["s1-01"], "bonus": false } },
+    "custom": [],
+    "settings": { "accent": "en-US", "mode": "chip" },
+    "meta": { "created": "2026-11-24" }
+  }
+}
