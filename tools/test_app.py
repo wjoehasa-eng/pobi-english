@@ -91,6 +91,16 @@ def run_mobile(browser, errors):
     check("씬 SVG 애니메이션", pg.locator("#scr-home svg.scene-svg").count() >= 4)
     check("탭 4개", pg.locator(".tab").count() == 4)
 
+    # ── 부정어 누락 채점 (의미 반전) ─────────────────
+    check("부정어 빠지면 오답 처리", pg.evaluate("""() => window.PEApp.grade('Run in the hallway youll trip',
+        {en: ["Don't run in the hallway — you'll trip."], pattern: 'dont'}).ok""") is False)
+    check("다른 모범 답안이 있으면 정답", pg.evaluate("""() => window.PEApp.grade('Walking feet inside please',
+        {en: ["Don't run in the hallway — you'll trip.", 'Walking feet inside, please.'], pattern: 'dont'}).ok""") is True)
+    check("부정어를 넣으면 오답 처리", pg.evaluate("""() => window.PEApp.grade("Don't put your shoes on we are leaving now",
+        {en: ["Put your shoes on. We're leaving now."], pattern: 'put'}).ok""") is False)
+    check("부정어 표시(negFlip)", pg.evaluate("""() => window.PEApp.grade('I go there',
+        {en: ['I never go there.'], pattern: 'go_come'}).negFlip""") is True)
+
     pg.screenshot(path=os.path.join(ROOT, "_shot_home_start.png"))
 
     # ── 1번 문장: 칩 조립 ─────────────────────────────
@@ -119,6 +129,62 @@ def run_mobile(browser, errors):
         const ids = Object.keys(s);
         return ids.length > 0 && s[ids[0]].due > new Date().toISOString().slice(0,10);
     }"""))
+
+    # ── ⭐ 저장 + ⭕/🔺/❌ 자기 평가 ──────────────────
+    def today_plus(n):
+        return pg.evaluate("(n) => { const d = new Date(); d.setDate(d.getDate() + n);"
+                           " const p = (x) => String(x).padStart(2, '0');"
+                           " return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); }", n)
+
+    def last_qid():
+        return pg.evaluate("() => window.PEApp.state().attempts.slice(-1)[0].q")
+
+    def srs_of(qid):
+        return pg.evaluate("(id) => window.PEApp.state().srs[id] || null", qid)
+
+    check("피드백에 ⭐ 저장 버튼", pg.locator(".fb-save").count() == 1)
+    check("자기 평가 3버튼", pg.locator(".self-opt").count() == 3)
+    qid1 = last_qid()
+    pg.locator(".fb-save").click()
+    pg.wait_for_timeout(320)
+    check("⭐ 저장 → 저장됨 토글", "저장됨" in pg.locator(".fb-save").inner_text(),
+          pg.locator(".fb-save").inner_text())
+    check("S.saved에 저장됨", pg.evaluate("(id) => !!window.PEApp.state().saved[id]", qid1))
+
+    # 🔺 애매 — box 안 올리고 내일 다시
+    pg.locator(".self-opt.t").click()
+    pg.wait_for_timeout(360)
+    s_t = srs_of(qid1)
+    check("🔺 선택 표시", "on" in (pg.locator(".self-opt.t").get_attribute("class") or ""))
+    check("🔺 → due 내일", s_t and s_t["due"] == today_plus(1), s_t)
+    check("🔺 → box 안 올림", s_t and s_t["box"] == 0, s_t)
+    check("🔺 → progress·attempt 기록", pg.evaluate("""(id) => {
+        const s = window.PEApp.state();
+        const p = s.progress[id] || {};
+        const a = s.attempts.filter(x => x.q === id).slice(-1)[0];
+        return p.st === 1 && a.self === 't';
+    }""", qid1))
+
+    # ❌ 다시 — 바꿔 선택해도 집계가 겹치지 않음
+    pg.locator(".self-opt.x").click()
+    pg.wait_for_timeout(360)
+    check("❌로 바꾸면 집계 이동", pg.evaluate("""(id) => {
+        const s = window.PEApp.state();
+        const p = s.progress[id] || {};
+        const a = s.attempts.filter(x => x.q === id).slice(-1)[0];
+        return p.st === 0 && p.sx === 1 && a.self === 'x';
+    }""", qid1))
+
+    # ⭕ 확실 — box 상승 + 간격 늘어남
+    pg.locator(".self-opt.o").click()
+    pg.wait_for_timeout(360)
+    s_o = srs_of(qid1)
+    check("⭕ → box 상승", s_o and s_o["box"] == 1, s_o)
+    check("⭕ → due 3일 뒤", s_o and s_o["due"] == today_plus(3), s_o)
+    check("⭕ 집계", pg.evaluate("""(id) => {
+        const p = window.PEApp.state().progress[id] || {};
+        return p.so === 1 && p.sx === 0 && p.selfLast === 'o';
+    }""", qid1))
     pg.evaluate("() => { const t=document.querySelector('#train'); const f=document.querySelector('.feedback'); t.scrollTop = f.offsetTop - 70; }")
     pg.wait_for_timeout(250)
     pg.screenshot(path=os.path.join(ROOT, "_shot_feedback_mobile.png"))
@@ -133,6 +199,10 @@ def run_mobile(browser, errors):
     pg.locator(".train-actions .btn:not(.icon)").last.click()
     pg.wait_for_timeout(1400)
     check("세션 종료 후 홈", pg.evaluate("document.querySelector('#train').hidden") is True)
+    check("홈 ⭐ 저장한 표현 카드", pg.locator(".saved-card").count() == 1)
+    check("홈에 저장 문장", pg.locator(".saved-row").count() >= 1, pg.locator(".saved-row").count())
+    check("저장 문장 발음 버튼", pg.locator(".saved-row .speak").count() >= 1)
+    check("저장 표현 일괄 복습 버튼", pg.locator("[data-act='startSavedAll']").count() >= 1)
 
     # ── 2번: 타이핑 모드 + 오답 + 힌트 ────────────────
     pg.locator(".quest-card").nth(1).click()
@@ -156,6 +226,13 @@ def run_mobile(browser, errors):
     pg.locator(".train-actions .btn:not(.icon)").first.click()
     pg.wait_for_timeout(550)
     check("정답 인정(타이핑)", pg.locator(".verdict.perfect, .verdict.near").count() == 1)
+    pg.locator(".self-opt.t").click()
+    pg.wait_for_timeout(360)
+    check("맞혔지만 🔺 기록", pg.evaluate("""() => {
+        const s = window.PEApp.state();
+        const a = s.attempts.slice(-1)[0];
+        return a.self === 't' && a.ok === true && (s.progress[a.q] || {}).st === 1;
+    }"""))
     pg.locator(".train-actions .btn:not(.icon)").last.click()
     pg.wait_for_timeout(1300)
 
@@ -207,6 +284,25 @@ def run_mobile(browser, errors):
     check("도감 6단계", pg.locator(".stage-hero").count() == 6)
     check("도감 문항 60+", pg.locator("#scr-dict .set-row").count() >= 60,
           pg.locator("#scr-dict .set-row").count())
+    check("도감 저장 별 버튼", pg.locator(".set-star").count() >= 50, pg.locator(".set-star").count())
+    saved_before = pg.evaluate("() => Object.keys(window.PEApp.state().saved).length")
+    pg.locator(".set-star").nth(2).click()
+    pg.wait_for_timeout(360)
+    check("도감에서 ⭐ 저장",
+          pg.evaluate("() => Object.keys(window.PEApp.state().saved).length") == saved_before + 1)
+    check("저장 별 켜짐 표시", pg.locator(".set-star.on").count() >= 1)
+    pg.locator("[data-act='dictTab'][data-v='saved']").click()
+    pg.wait_for_timeout(360)
+    check("⭐ 저장 탭 목록", pg.locator("#scr-dict .saved-row").count() == saved_before + 1,
+          pg.locator("#scr-dict .saved-row").count())
+    pg.screenshot(path=os.path.join(ROOT, "_shot_saved_mobile.png"))
+    pg.locator("#scr-dict [data-act='startSavedAll']").click()
+    pg.wait_for_timeout(500)
+    check("저장 표현 복습 시작", pg.locator("#train .prompt-ko").count() == 1)
+    pg.locator("[data-act='closeTrain']").click()
+    pg.wait_for_timeout(320)
+    pg.locator("[data-act='dictTab'][data-v='stages']").click()
+    pg.wait_for_timeout(300)
     pg.locator("[data-act='dictTab'][data-v='patterns']").click()
     pg.wait_for_timeout(300)
     check("패턴 도감 28개", pg.locator(".dict-item").count() == 28, pg.locator(".dict-item").count())
@@ -223,8 +319,18 @@ def run_mobile(browser, errors):
     check("단계별 바 6개", pg.locator(".stage-row").count() == 6)
     check("14일 히트맵", pg.locator(".heat i").count() == 14)
     check("취약 패턴 리스트", pg.locator(".weak-item").count() >= 1)
+    check("자기 평가 통계 카드", pg.locator(".self-kpi .kpi").count() == 3)
+    check("⭕·🔺·❌ 집계 합", pg.evaluate("""() => {
+        const s = window.PEApp.state();
+        const n = s.attempts.filter(a => a.self).length;
+        const shown = [...document.querySelectorAll('.self-kpi .kpi b')].reduce((a, b) => a + Number(b.textContent), 0);
+        return n >= 2 && shown === n;
+    }"""))
+    check("맞혔지만 다시 볼 문장", pg.locator(".flag-item").count() >= 1)
     rep = pg.locator("#report-box").inner_text()
     check("AI 리포트", "Pobi English 학습 리포트" in rep and "취약 패턴 TOP5" in rep)
+    check("리포트 자기 평가", "자기 평가" in rep and "맞혔지만" in rep)
+    check("리포트 저장한 표현", "저장한 표현" in rep)
     check("리포트에 오답 포함", "내 답:" in rep)
     full_shot(pg, os.path.join(ROOT, "_shot_stats_mobile.png"))
 
@@ -310,6 +416,8 @@ def run_mobile(browser, errors):
     pg.reload()
     pg.wait_for_timeout(1200)
     check("오프라인에서도 홈", pg.locator(".hero-title").count() == 1)
+    check("오프라인에서도 저장 표현 유지", pg.locator(".saved-row").count() >= 1,
+          pg.locator(".saved-row").count())
     pg.context.set_offline(False)
     pg.reload()
     pg.wait_for_timeout(800)
@@ -333,7 +441,9 @@ def run_extra(browser):
         "attempts": [{"id": "r1", "ts": "2026-11-26T10:00:00Z", "day": "2026-11-26", "q": "s1-01",
                       "stage": 1, "pat": "put", "mode": "chip", "ok": True, "score": 100,
                       "ans": "Put your shoes on", "hint": False}],
-        "srs": {}, "daily": {}, "custom": [
+        "srs": {}, "daily": {},
+        "saved": {"s1-05": "2026-11-26T09:00:00Z"},
+        "custom": [
             {"id": "cx-1", "stage": 2, "ko": "오늘은 물만 마시자.",
              "en": ["Let's just have water today.", "Water is fine today."],
              "pattern": "let", "tip": "맞춤 문장 테스트", "emoji": "💧"}
@@ -370,6 +480,10 @@ def run_extra(browser):
     check("원격 XP 병합", pg.evaluate("JSON.parse(localStorage.getItem('pobi-english-state-v1')).xp") >= 40)
     check("맞춤 퀘스트 수신",
           pg.evaluate("JSON.parse(localStorage.getItem('pobi-english-state-v1')).custom.length") == 1)
+    check("시트 저장 목록 병합", pg.evaluate("""() => {
+        const s = window.PEApp.state();
+        return !!s.saved && !!s.saved['s1-05'];
+    }"""))
 
     pg.locator(".tab[data-tab='dict']").click()
     pg.wait_for_timeout(350)
@@ -423,11 +537,56 @@ def run_desktop(browser):
     pg.close()
 
 
+def run_priority(browser):
+    """🔺·❌로 표시한 문장이 복습 덱에서 먼저 나오는지"""
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+    pg = ctx.new_page()
+    errs = []
+    pg.on("pageerror", lambda e: errs.append(str(e)))
+    pg.add_init_script("""(() => {
+        const d = new Date(), p = (x) => String(x).padStart(2, '0');
+        const key = (x) => x.getFullYear() + '-' + p(x.getMonth() + 1) + '-' + p(x.getDate());
+        const today = key(d);
+        const y = new Date(); y.setDate(y.getDate() - 1);
+        const yest = key(y);
+        const st = {
+            v: 1, xp: 12, streak: { days: 2, last: today, best: 2 },
+            progress: {
+                's1-03': { correct: 1, wrong: 0, chip: 0, last: yest, st: 1, selfLast: 't' },
+                's1-05': { correct: 1, wrong: 0, chip: 0, last: yest }
+            },
+            attempts: [],
+            srs: {
+                's1-03': { box: 1, due: today, last: yest },
+                's1-05': { box: 1, due: today, last: yest }
+            },
+            saved: {}, daily: {}, custom: [],
+            settings: { accent: 'en-US', mode: 'chip' }, meta: { created: yest }
+        };
+        localStorage.setItem('pobi-english-state-v1', JSON.stringify(st));
+    })();
+    """)
+    pg.goto(BASE)
+    pg.wait_for_timeout(900)
+    plan_warm = pg.evaluate("() => document.querySelector('.quest-card') && document.querySelector('.quest-card').dataset.qid")
+    check("몸풀기에 🔺 문장 우선", plan_warm == "s1-03", plan_warm)
+    pg.locator("[data-act='startReview']").click()
+    pg.wait_for_timeout(450)
+    first = pg.evaluate("() => { const t = document.querySelector('#train .prompt-ko'); return t ? t.textContent : null; }")
+    ko = pg.evaluate("() => (window.PEData.QUESTS.find(q => q.id === 's1-03') || {}).ko")
+    check("복습 덱에서 🔺 문장 먼저", first == ko, f"{first} / {ko}")
+    pg.locator("[data-act='closeTrain']").click()
+    pg.wait_for_timeout(300)
+    check("우선순위 흐름 에러 0", not errs, errs)
+    ctx.close()
+
+
 with sync_playwright() as p:
     browser = p.chromium.launch()
     errors = []
     run_mobile(browser, errors)
     run_extra(browser)
+    run_priority(browser)
     run_small(browser)
     run_desktop(browser)
     check("모바일 콘솔/페이지 에러 0", not errors, errors)

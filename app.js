@@ -4,7 +4,7 @@
 
   var D = window.PEData;
   var SC = window.PEScenes;
-  var APP_VERSION = '1.0.0';
+  var APP_VERSION = '1.1.0';
 
   /* ── 작은 도구들 ─────────────────────────────────────── */
   function $(s, r) { return (r || document).querySelector(s); }
@@ -63,6 +63,7 @@
       progress: {},
       attempts: [],
       srs: {},
+      saved: {},
       daily: {},
       custom: [],
       settings: { accent: 'en-US', mode: 'chip' },
@@ -102,7 +103,8 @@
     var p = Object.keys(st.progress || {}).length;
     var a = (st.attempts || []).length;
     var c = (st.custom || []).length;
-    return a + p * 3 + c * 5 + (st.xp ? 1 : 0);
+    var v = Object.keys(st.saved || {}).length;
+    return a + p * 3 + c * 5 + v * 2 + (st.xp ? 1 : 0);
   }
   function mergeStates(base, incoming, keepLocalSettings) {
     var out = JSON.parse(JSON.stringify(base || blankState()));
@@ -118,6 +120,10 @@
         correct: Math.max(a.correct || 0, b.correct || 0),
         wrong: Math.max(a.wrong || 0, b.wrong || 0),
         chip: Math.max(a.chip || 0, b.chip || 0),
+        so: Math.max(a.so || 0, b.so || 0),
+        st: Math.max(a.st || 0, b.st || 0),
+        sx: Math.max(a.sx || 0, b.sx || 0),
+        selfLast: ((b.last || '') > (a.last || '') ? (b.selfLast || a.selfLast) : (a.selfLast || b.selfLast)) || '',
         last: (a.last || '') > (b.last || '') ? a.last : b.last
       };
     });
@@ -127,6 +133,13 @@
       var a = out.srs[id], b = isrs[id];
       if (!a) out.srs[id] = b;
       else out.srs[id] = ((b.box || 0) > (a.box || 0) || (b.due || '') > (a.due || '')) ? b : a;
+    });
+    /* ⭐ 저장한 표현 — 양쪽 합집합 (먼저 저장한 시각 유지) */
+    out.saved = out.saved || {};
+    var isv = incoming.saved || {};
+    Object.keys(isv).forEach(function (id) {
+      var a = out.saved[id], b = isv[id];
+      if (!a || (b && String(b) < String(a))) out.saved[id] = b;
     });
     var map = {};
     (out.attempts || []).concat(incoming.attempts || []).forEach(function (x) {
@@ -198,6 +211,74 @@
   }
   function attemptsOfStage(n) {
     return S.attempts.filter(function (a) { return a.stage === n; });
+  }
+
+  /* ── ⭐ 저장한 표현 ────────────────────────────────── */
+  function isSaved(id) { return !!(S.saved && S.saved[id]); }
+  function toggleSave(id) {
+    if (!id) return;
+    S.saved = S.saved || {};
+    var on;
+    if (S.saved[id]) { delete S.saved[id]; on = false; }
+    else { S.saved[id] = nowISO(); on = true; }
+    save();
+    rerender();
+    toast(on ? '⭐ 저장했어요 · 홈의 ‘저장한 표현’에 모았어요' : '저장을 해제했어요');
+  }
+  /* 저장 id → 문장(롤플레이 턴 `s6-01#2` 포함) */
+  function savedItem(id) {
+    var h = id.indexOf('#');
+    if (h > 0) {
+      var base = questById(id.slice(0, h));
+      var t = base && (base.turns || [])[Number(id.slice(h + 1)) - 1];
+      if (!t) return null;
+      var merged = Object.assign({}, base, t, { id: id, kind: 'turn', listen: null });
+      delete merged.turns;
+      return { id: id, q: merged, partner: { en: t.them, ko: t.themKo, role: 'roleplay' } };
+    }
+    var q = questById(id);
+    if (!q) return null;
+    return { id: id, q: q, partner: q.listen ? { en: q.listen.en, ko: q.listen.ko, role: 'listen' } : null };
+  }
+  function savedList() {
+    return Object.keys(S.saved || {}).map(function (id) {
+      var it = savedItem(id);
+      if (it) it.ts = S.saved[id];
+      return it;
+    }).filter(Boolean).sort(function (a, b) { return String(b.ts) > String(a.ts) ? 1 : -1; });
+  }
+  function savedItems() {
+    return savedList().map(function (s) {
+      return { q: s.q, partner: s.partner, turnIndex: 0, turnCount: 1 };
+    });
+  }
+  function startSaved(only) {
+    var its = only ? [savedItem(only)].filter(Boolean).map(function (s) {
+      return { q: s.q, partner: s.partner, turnIndex: 0, turnCount: 1 };
+    }) : savedItems();
+    if (!its.length) { toast('저장한 표현이 없어요'); return; }
+    startSession(its, '⭐ 저장한 표현');
+  }
+
+  /* ── 자기 평가 집계 ─────────────────────────────────── */
+  function selfTally() {
+    var o = 0, t = 0, x = 0, flagged = {};
+    S.attempts.forEach(function (a) {
+      if (a.self === 'o') o++;
+      else if (a.self === 't') t++;
+      else if (a.self === 'x') x++;
+      if (a.self && (a.self === 't' || a.self === 'x') && a.ok) flagged[a.q] = a;
+    });
+    return { o: o, t: t, x: x, total: o + t + x,
+      flagged: Object.keys(flagged).map(function (k) { return flagged[k]; }) };
+  }
+  function itemKo(id) {
+    var it = savedItem(id);
+    return it ? it.q.ko : id;
+  }
+  function patLabel(id) {
+    var p = PAT[id];
+    return p ? p.head.replace(/ ~\?/g, '') : (id || '기타');
   }
   /* 숙달도 = 그 단계 문장 중 '한 번이라도 제대로 말한' 비율 (커버리지 + 정확도) */
   function stageUnits(n) {
@@ -280,10 +361,17 @@
     var stageQs = all.filter(function (q) { return q.stage === st && q.kind !== 'roleplay'; });
     var seenQs = all.filter(function (q) {
       var p = S.progress[q.id];
-      return q.kind !== 'roleplay' && p && (p.wrong > 0 || (p.correct > 0 && p.last && p.last < shiftDay(date, -1)));
+      return q.kind !== 'roleplay' && p && (p.wrong > 0 || p.st > 0 || p.sx > 0 ||
+        (p.correct > 0 && p.last && p.last < shiftDay(date, -1)));
+    });
+    /* 🔺 애매 · ❌ 다시로 표시한 문장은 몸풀기에 먼저 */
+    var flagged = seenQs.filter(function (q) {
+      var p = S.progress[q.id];
+      return p && (p.st > 0 || p.sx > 0);
     });
 
-    var warm = pick(seenQs.filter(function (q) { return q.stage <= st; })) ||
+    var warm = pick(flagged) ||
+      pick(seenQs.filter(function (q) { return q.stage <= st; })) ||
       pick(unattempted(stageQs.filter(function (q) { return q.level === 'warm'; }))) ||
       pick(unattempted(stageQs)) ||
       pick(stageQs);
@@ -319,6 +407,33 @@
     e.last = dayKey();
     S.srs[qid] = e;
   }
+  /* 자기 평가가 채점 결과의 복습 일정을 덮는다.
+     ⭕ = 정답처럼 box 상승 / 🔺 = box 그대로 + 내일 / ❌ = box 0 + 내일 */
+  function srsAssess(qid, self, prevBox) {
+    if (qid.indexOf('#') >= 0) return;
+    var e = S.srs[qid] || { box: 0, due: dayKey(), last: '' };
+    var box = Number(prevBox) || 0;
+    if (self === 'o') {
+      box = Math.min(3, box + 1);
+      e.due = shiftDay(dayKey(), SRS_DAYS[box]);
+    } else if (self === 't') {
+      box = Math.min(3, box);
+      e.due = shiftDay(dayKey(), 1);
+    } else {
+      box = 0;
+      e.due = shiftDay(dayKey(), 1);
+    }
+    e.box = box;
+    e.last = dayKey();
+    S.srs[qid] = e;
+  }
+  function selfPriority(id) {
+    var p = S.progress[id];
+    if (!p) return 2;
+    if (p.st > 0 || p.sx > 0) return 0;   /* 🔺·❌ 는 복습 먼저 */
+    if (p.wrong > 0) return 1;
+    return 2;
+  }
   function dueReviews(limit) {
     var t = dayKey(), out = [];
     var doneToday = (S.daily[t] && S.daily[t].done) || [];
@@ -328,6 +443,10 @@
       if (doneToday.indexOf(id) >= 0) return;
       var q = questById(id);
       if (q) out.push(q);
+    });
+    out.sort(function (a, b) {
+      return selfPriority(a.id) - selfPriority(b.id) ||
+        String(S.srs[a.id].due).localeCompare(String(S.srs[b.id].due));
     });
     return out.slice(0, limit || 6);
   }
@@ -415,22 +534,37 @@
     }
     return prev[n];
   }
-  function similarity(ans, target) {
-    var a = normalize(ans), b = normalize(target);
+  function simWords(a, b) {
     if (!a.length) return 0;
     var d = lev(a, b);
     return Math.max(0, 1 - d / Math.max(a.length, b.length));
   }
+  /* 부정어 — 뜻을 반대로 뒤집는 단어. 빠뜨리면 유사도가 높아도 다른 문장이 됩니다. */
+  var NEG_WORDS = { not: 1, no: 1, never: 1, nothing: 1, nobody: 1, none: 1, neither: 1, nor: 1 };
+  function negCount(words) {
+    var n = 0;
+    (words || []).forEach(function (w) {
+      if (NEG_WORDS[w] || /n't$/.test(w)) n++;
+    });
+    return n;
+  }
   function grade(answer, q) {
     var models = q.en || [];
-    var best = 0, bestModel = models[0] || '';
+    var a = normalize(answer);
+    var negA = negCount(a);
+    var best = 0, bestModel = models[0] || '', ok = false, exact = false, flipSeen = false;
     models.forEach(function (m) {
-      var s = similarity(answer, m);
+      var mw = normalize(m);
+      var s = simWords(a, mw);
+      var flip = (negCount(mw) > 0) !== (negA > 0);
+      if (flip) flipSeen = true;
+      if (!flip) {
+        if (mw.join(' ') === a.join(' ')) exact = true;
+        /* 78% 이상이어도 부정어가 빠져 뜻이 반대면 정답으로 보지 않음 */
+        if (exact || s >= 0.78) ok = true;
+      }
       if (s > best) { best = s; bestModel = m; }
     });
-    var a = normalize(answer);
-    var exact = models.some(function (m) { return normalize(m).join(' ') === a.join(' '); });
-    var near = exact || best >= 0.78;
     var keys = PAT_KEYS[q.pattern] || [String((PAT[q.pattern] || {}).head || '').toLowerCase()];
     var joined = ' ' + a.join(' ') + ' ';
     var hit = keys.some(function (k) {
@@ -438,9 +572,11 @@
       return kk && joined.indexOf(' ' + kk + ' ') >= 0;
     });
     var missing = normalize(bestModel).filter(function (w) { return a.indexOf(w) < 0; }).slice(0, 4);
-    return { sim: Math.round(best * 100), exact: exact, ok: near, missing: missing, patternHit: hit, model: bestModel };
+    return { sim: Math.round(best * 100), exact: exact, ok: ok, missing: missing, patternHit: hit,
+      model: bestModel, negFlip: !ok && flipSeen };
   }
   function coachLine(res, hintUsed) {
+    if (res.negFlip) return 'not 하나로 뜻이 반대로 바뀌었어요. 모범 답안의 부정어를 그대로 넣어 다시 말해 볼까요?';
     if (res.ok && res.exact) {
       return hintUsed ? '힌트를 써서 완성했어요. 다음엔 힌트 없이 한 번 더!' : '완벽해요. 오늘 아이한테 이 문장 그대로 써 보세요.';
     }
@@ -461,6 +597,19 @@
     var d = S.streak.days || 0;
     return d > 0 ? d + '일' : '첫날';
   }
+  function savedRowHTML(it, withRemove) {
+    var q = it.q;
+    var en = (q.en || [])[0] || '';
+    return '<div class="saved-row">' +
+      '<button class="saved-main" data-act="startSaved" data-sid="' + esc(it.id) + '">' +
+        '<div class="saved-ko ellipsis">' + esc(q.ko || '') + '</div>' +
+        '<div class="saved-en ellipsis">' + esc(en) + '</div>' +
+      '</button>' +
+      '<button class="speak" data-act="speak" data-text="' + esc(en) + '" title="발음 듣기">🔊</button>' +
+      (withRemove ? '<button class="saved-x" data-act="toggleSave" data-qid="' + esc(it.id) + '" title="저장 해제">✕</button>' : '') +
+      '</div>';
+  }
+
   function renderHome() {
     var plan = dailyPlan();
     var lv = levelInfo();
@@ -547,6 +696,24 @@
     }
     html += '</div>';
 
+    /* ⭐ 저장한 표현 */
+    var sv = savedList();
+    html += '<div class="section"><div class="section-head">' +
+      '<div class="section-title">⭐ 저장한 표현</div>' +
+      '<div class="section-sub" data-act="goSaved" style="color:var(--blue);font-weight:800">' +
+      (sv.length ? '모두 보기 (' + sv.length + ') ›' : '도감 ›') + '</div></div>';
+    if (sv.length) {
+      html += '<div class="card saved-card">' + sv.slice(0, 3).map(function (it) { return savedRowHTML(it, false); }).join('') +
+        (sv.length > 3 ? '<button class="saved-more" data-act="goSaved">+ ' + (sv.length - 3) + '개 더 보기</button>' : '') +
+        '<button class="btn sm soft" style="margin-top:10px" data-act="startSavedAll">▶ 저장한 표현 복습하기</button>' +
+        '</div>';
+    } else {
+      html += '<div class="card"><div class="empty" style="padding:10px 0">' +
+        '<span class="e-ico">⭐</span>아직 저장한 표현이 없어요.<br>' +
+        '문장을 푼 뒤 <b>⭐ 저장</b>을 누르면 여기에 모여요.</div></div>';
+    }
+    html += '</div>';
+
     /* 로드맵 */
     html += '<div class="section"><div class="section-head"><div class="section-title">6개월 로드맵</div>' +
       '<div class="section-sub" data-act="goDict" style="color:var(--blue);font-weight:800">도감 보기 ›</div></div>' +
@@ -567,12 +734,19 @@
   }
 
   /* ── 도감 렌더 ───────────────────────────────────────── */
+  function starBtn(id) {
+    var on = isSaved(id);
+    return '<button class="set-star' + (on ? ' on' : '') + '" data-act="toggleSave" data-qid="' + esc(id) + '" ' +
+      'title="' + (on ? '저장 해제' : '저장') + '" aria-label="' + (on ? '저장 해제' : '문장 저장') + '">' +
+      (on ? '★' : '☆') + '</button>';
+  }
   function renderDict() {
     var host = $('#scr-dict');
-    var html = '<div class="seg">' +
-      '<button data-act="dictTab" data-v="stages" class="' + (view.dictTab === 'stages' ? 'on' : '') + '">6단계 로드맵</button>' +
-      '<button data-act="dictTab" data-v="patterns" class="' + (view.dictTab === 'patterns' ? 'on' : '') + '">동사·패턴 도감</button>' +
-      '<button data-act="dictTab" data-v="custom" class="' + (view.dictTab === 'custom' ? 'on' : '') + '">맞춤 퀘스트' + (S.custom.length ? ' ' + S.custom.length : '') + '</button>' +
+    var html = '<div class="seg seg4">' +
+      '<button data-act="dictTab" data-v="stages" class="' + (view.dictTab === 'stages' ? 'on' : '') + '">로드맵</button>' +
+      '<button data-act="dictTab" data-v="patterns" class="' + (view.dictTab === 'patterns' ? 'on' : '') + '">패턴</button>' +
+      '<button data-act="dictTab" data-v="custom" class="' + (view.dictTab === 'custom' ? 'on' : '') + '">맞춤' + (S.custom.length ? ' ' + S.custom.length : '') + '</button>' +
+      '<button data-act="dictTab" data-v="saved" class="' + (view.dictTab === 'saved' ? 'on' : '') + '">⭐ 저장' + (savedList().length ? ' ' + savedList().length : '') + '</button>' +
       '</div>';
 
     if (view.dictTab === 'stages') {
@@ -599,11 +773,12 @@
               '<div class="set-desc">' + esc(q.ko) + ' · ' + n + '턴</div></div>' +
               '<span class="chev">›</span></button>';
           } else {
-            html += '<button class="set-row" data-act="start" data-qid="' + esc(q.id) + '">' +
+            html += '<div class="set-row">' +
+              '<button class="set-main" data-act="start" data-qid="' + esc(q.id) + '">' +
               '<div class="set-ico">' + q.emoji + '</div><div class="grow">' +
               '<div class="set-title">' + esc(q.ko) + '</div>' +
-              '<div class="set-desc">' + esc((q.en || [])[0] || '') + '</div></div>' +
-              '<span class="chev">›</span></button>';
+              '<div class="set-desc ellipsis">' + esc((q.en || [])[0] || '') + '</div></div>' +
+              '<span class="chev">›</span></button>' + starBtn(q.id) + '</div>';
           }
         });
         html += '</div>';
@@ -639,17 +814,34 @@
       } else {
         html += '<div class="card" style="padding:6px 14px">';
         cs.forEach(function (q) {
-          html += '<button class="set-row" data-act="start" data-qid="' + esc(q.id) + '">' +
+          html += '<div class="set-row">' +
+            '<button class="set-main" data-act="start" data-qid="' + esc(q.id) + '">' +
             '<div class="set-ico">' + (q.emoji || '✨') + '</div><div class="grow">' +
             '<div class="set-title">' + esc(q.ko) + '</div>' +
-            '<div class="set-desc">' + esc((q.en || [])[0] || '') + '</div></div>' +
-            '<span class="chev">›</span></button>';
+            '<div class="set-desc ellipsis">' + esc((q.en || [])[0] || '') + '</div></div>' +
+            '<span class="chev">›</span></button>' + starBtn(q.id) + '</div>';
         });
         html += '</div>';
       }
       html += '<div class="card" style="margin-top:10px"><div class="small muted">' +
         '시트의 State 탭에 <b>customQuests</b> 열(JSON 배열)을 넣으면 앱이 자동으로 불러와 기본 71문항과 함께 출제해요.' +
         '</div></div>';
+    }
+
+    if (view.dictTab === 'saved') {
+      var svl = savedList();
+      if (!svl.length) {
+        html += '<div class="card"><div class="empty"><span class="e-ico">⭐</span>' +
+          '아직 저장한 표현이 없어요.<br>문장을 푼 뒤 피드백 화면의 <b>⭐ 저장</b>을 누르면<br>여기와 홈에 모입니다.</div></div>';
+      } else {
+        html += '<div class="card" style="padding:14px 16px">' +
+          '<div class="row" style="justify-content:space-between"><div class="small bold">⭐ ' + svl.length + '문장</div>' +
+          '<div class="tiny muted">발음 듣고 바로 다시 풀기</div></div>' +
+          '<button class="btn sm" style="margin-top:10px" data-act="startSavedAll">▶ 저장한 표현 모두 복습</button>' +
+          '</div>';
+        html += '<div class="card" style="padding:4px 14px">' +
+          svl.map(function (it) { return savedRowHTML(it, true); }).join('') + '</div>';
+      }
     }
 
     host.innerHTML = html;
@@ -680,12 +872,29 @@
       lines.push(' ' + (i + 1) + '. ' + w.label + ' — ' + w.pct + '% (' + w.n + '회)');
     });
     lines.push('');
+    var tall = selfTally();
+    lines.push('■ 자기 평가: ⭕ 확실 ' + tall.o + ' · 🔺 애매 ' + tall.t + ' · ❌ 다시 ' + tall.x);
+    if (tall.flagged.length) {
+      lines.push('  맞혔지만 🔺/❌로 표시한 문장 — 복습 우선 순위');
+      tall.flagged.slice(-8).forEach(function (a) {
+        lines.push('  - [' + patLabel(a.pat) + '] ' + itemKo(a.q) +
+          ' (' + (a.self === 't' ? '🔺' : '❌') + ') 내 답: "' + (a.ans || '') + '"');
+      });
+    }
+    lines.push('');
     lines.push('■ 최근 오답');
     var wrong = S.attempts.filter(function (a) { return !a.ok; }).slice(-8).reverse();
     if (!wrong.length) lines.push(' 없음 🎉');
     wrong.forEach(function (a) {
       var q = questById(a.q);
       lines.push(' - ' + (q ? q.ko : '롤플레이 ' + a.q) + ' → 내 답: "' + (a.ans || '') + '"');
+    });
+    lines.push('');
+    var svr = savedList();
+    lines.push('■ ⭐ 저장한 표현: ' + svr.length + '개');
+    if (!svr.length) lines.push(' 없음');
+    svr.slice(0, 8).forEach(function (s) {
+      lines.push(' - ' + s.q.ko + ' → "' + ((s.q.en || [])[0] || '') + '"');
     });
     lines.push('');
     lines.push('※ 위 데이터를 보고 약점 보완 customQuests(JSON)를 만들어 달라고 요청하면, 시트에 넣어 앱에 바로 반영할 수 있어요.');
@@ -771,6 +980,29 @@
           '<div class="weak-sub">' + w.n + '회 시도</div></div>' +
           '<div class="weak-pct">' + w.pct + '%</div></div>';
       });
+    }
+    html += '</div></div>';
+
+    /* 자기 평가 */
+    var tall = selfTally();
+    html += '<div class="section"><div class="section-head"><div class="section-title">자기 평가</div>' +
+      '<div class="section-sub">' + (tall.total ? tall.total + '회 기록' : '⭕ 🔺 ❌') + '</div></div>' +
+      '<div class="card"><div class="kpi-row self-kpi">' +
+      '<div class="kpi"><b class="c-o">' + tall.o + '</b><span>⭕ 확실</span></div>' +
+      '<div class="kpi"><b class="c-t">' + tall.t + '</b><span>🔺 애매</span></div>' +
+      '<div class="kpi"><b class="c-x">' + tall.x + '</b><span>❌ 다시</span></div>' +
+      '</div>';
+    if (!tall.total) {
+      html += '<div class="tiny muted" style="margin-top:10px;line-height:1.5">문장을 푼 뒤 피드백 화면에서 ⭕/🔺/❌ 중 하나를 누르면 여기에 쌓여요. 🔺·❌는 복습과 몸풀기에 먼저 나옵니다.</div>';
+    } else if (tall.flagged.length) {
+      html += '<div class="tiny bold" style="margin:14px 0 0">맞혔지만 한 번 더 볼 문장 ' + tall.flagged.length + '개</div>';
+      tall.flagged.slice(0, 5).forEach(function (a) {
+        html += '<div class="flag-item"><span class="flag-badge ' + a.self + '">' + (a.self === 't' ? '🔺' : '❌') + '</span>' +
+          '<div class="grow"><div class="flag-ko ellipsis">' + esc(itemKo(a.q)) + '</div>' +
+          '<div class="flag-sub">' + esc(patLabel(a.pat)) + ' 패턴</div></div></div>';
+      });
+    } else {
+      html += '<div class="tiny muted" style="margin-top:10px">맞힌 문장에 🔺·❌가 없어요. 좋아요!</div>';
     }
     html += '</div></div>';
 
@@ -909,6 +1141,9 @@
     ses.typed = '';
     ses.mode = S.settings.mode === 'type' ? 'type' : 'chip';
     ses.feedback = null;
+    ses.attId = null;
+    ses.self = null;
+    ses.prevBox = 0;
     ses.hintUsed = false;
     ses.variantDone = false;
     ses.revealScript = false;
@@ -1035,6 +1270,12 @@
     }).join('');
   }
 
+  function selfNote(v) {
+    if (v === 'o') return '⭕ 확실해 — 다음 복습은 더 뒤로 미뤄요 (박스 상승)';
+    if (v === 't') return '🔺 애매해 — 내일 다시 만나고, 복습·몸풀기에 먼저 나와요';
+    if (v === 'x') return '❌ 다시 — 내일 집중 복습하고 취약 패턴에 반영해요';
+    return '탭 한 번이면 복습 일정에 바로 반영돼요';
+  }
   function feedbackHTML(ses, item) {
     var f = ses.feedback;
     var q = item.q;
@@ -1043,18 +1284,38 @@
     var title = f.exact ? '완벽해요!' : f.ok ? '거의 다 왔어요!' : '한 번 더 해 볼까요?';
     var sub = f.exact ? '원어민이 그대로 쓰는 문장이에요' : f.ok ? '단어 하나만 다듬으면 딱이에요' : '모범 답안을 보고 다시 말해 봐요';
     var models = q.en || [];
+    var saved = isSaved(q.id);
     var body = '<div class="feedback">' +
       '<div class="verdict ' + cls + '"><div class="v-ico">' + ico + '</div>' +
       '<div class="grow"><div class="v-title">' + title + '</div><div class="v-sub">' + sub + '</div></div>' +
       (f.exact ? '<div class="chip-mini" style="background:#fff;color:var(--blue)">+' + f.xp + ' XP</div>' : '') +
       '</div>';
 
+    body += '<div class="fb-tools">' +
+      '<button class="fb-save' + (saved ? ' on' : '') + '" data-act="toggleSave" data-qid="' + esc(q.id) + '">' +
+      (saved ? '⭐ 저장됨' : '☆ 저장') + '</button>' +
+      '<span class="tiny muted">' + (saved ? '홈 · 도감의 ⭐ 저장한 표현에 담겨 있어요' : '다시 보고 싶은 문장은 저장해 두세요') + '</span>' +
+      '</div>';
+
     body += '<div class="score-line"><div class="bar"><i style="width:' + f.sim + '%;background:' +
       (f.ok ? 'var(--green)' : 'var(--yellow)') + '"></i></div><b>' + f.sim + '%</b></div>';
 
     body += '<div class="diff-row">' +
+      (f.negFlip ? '<span class="diff-chip">⚠️ not(부정어)이 빠져 뜻이 반대예요</span>' : '') +
       '<span class="diff-chip ' + (f.patternHit ? 'ok' : '') + '">' + (f.patternHit ? '✅ 핵심 패턴 살렸어요' : '⚠️ 핵심 패턴이 빠졌어요') + '</span>' +
       (f.missing.length ? f.missing.map(function (w) { return '<span class="diff-chip">+ ' + esc(w) + '</span>'; }).join('') : '') +
+      '</div>';
+
+    /* 자기 평가 ⭕ 🔺 ❌ */
+    body += '<div class="self-box">' +
+      '<div class="self-head">이번 문장, 얼마나 확실했나요?</div>' +
+      '<div class="self-opts">' +
+      [['o', '⭕ 확실해'], ['t', '🔺 애매해'], ['x', '❌ 다시']].map(function (p) {
+        return '<button class="self-opt ' + p[0] + (ses.self === p[0] ? ' on' : '') + '" ' +
+          'data-act="selfAssess" data-v="' + p[0] + '">' + p[1] + '</button>';
+      }).join('') +
+      '</div>' +
+      '<div class="self-note">' + esc(selfNote(ses.self)) + '</div>' +
       '</div>';
 
     body += '<div class="card" style="margin-top:12px;padding:4px 14px">' +
@@ -1151,8 +1412,12 @@
     p.last = today;
     S.progress[qid] = p;
 
+    var attId = uid();
+    ses.attId = attId;
+    ses.self = null;
+    ses.prevBox = (S.srs[qid] && S.srs[qid].box) || 0;
     S.attempts.push({
-      id: uid(), ts: nowISO(), day: today, q: qid, stage: q.stage, pat: q.pattern || '',
+      id: attId, ts: nowISO(), day: today, q: qid, stage: q.stage, pat: q.pattern || '',
       mode: ses.mode, ok: res.ok, score: res.sim, ans: answer.slice(0, 160), hint: !!ses.hintUsed
     });
     S.attempts = S.attempts.slice(-3000);
@@ -1176,6 +1441,30 @@
     renderTrain();
     var fb = $('.feedback');
     if (fb) setTimeout(function () { fb.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, 60);
+  }
+
+  /* 자기 평가 선택 — 재선택하면 복습 일정과 집계를 다시 계산 */
+  function setSelf(v) {
+    var ses = view.session;
+    if (!ses || !ses.feedback || !ses.attId) return;
+    if (ses.self === v) return;
+    var qid = currentItem().q.id;
+    var prev = ses.self;
+    var p = S.progress[qid] || { correct: 0, wrong: 0, chip: 0, last: dayKey() };
+    if (prev) p['s' + prev] = Math.max(0, (p['s' + prev] || 0) - 1);
+    p['s' + v] = (p['s' + v] || 0) + 1;
+    p.selfLast = v;
+    p.last = p.last || dayKey();
+    S.progress[qid] = p;
+    ses.self = v;
+    S.attempts.forEach(function (a) { if (a.id === ses.attId) a.self = v; });
+    srsAssess(qid, v, ses.prevBox);
+    save();
+    var sc = $('#train') ? $('#train').scrollTop : 0;
+    renderTrain();
+    if ($('#train')) $('#train').scrollTop = sc;
+    toast(v === 'o' ? '⭕ 확실 — 복습 간격을 늘렸어요' :
+      v === 't' ? '🔺 애매 — 내일 다시 복습해요' : '❌ 다시 — 내일 집중 복습해요');
   }
 
   function updateStreak() {
@@ -1366,6 +1655,21 @@
   }
 
   /* ── 렌더 라우터 ─────────────────────────────────────── */
+  function rerender() {
+    var y = window.scrollY;
+    if (view.session && !view.session.done) {
+      var sc = $('#train') ? $('#train').scrollTop : 0;
+      renderTrain();
+      if ($('#train')) $('#train').scrollTop = sc;
+      return;
+    }
+    if (view.tab === 'home') renderHome();
+    else if (view.tab === 'dict') renderDict();
+    else if (view.tab === 'stats') renderStats();
+    else if (view.tab === 'set') renderSettings();
+    updateHeader();
+    window.scrollTo(0, y);
+  }
   function renderAll() {
     $$('.screen').forEach(function (s) { s.hidden = true; });
     var scr = $('#scr-' + view.tab);
@@ -1474,6 +1778,23 @@
       }
       case 'next':
         nextItem();
+        break;
+      case 'selfAssess':
+        setSelf(t.dataset.v);
+        break;
+      case 'toggleSave':
+        toggleSave(t.dataset.qid);
+        break;
+      case 'startSaved':
+        startSaved(t.dataset.sid);
+        break;
+      case 'startSavedAll':
+        startSaved(null);
+        break;
+      case 'goSaved':
+        view.tab = 'dict';
+        view.dictTab = 'saved';
+        renderAll();
         break;
       case 'variant': {
         if (!ses) break;

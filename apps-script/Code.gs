@@ -38,7 +38,9 @@ var H_STATS = ['구분', '이름', '시도', '정답', '정답률', '비고'];
 /* ── 진입점 ───────────────────────────────────────────── */
 function doGet(e) {
   var p = (e && e.parameter) || {};
-  return handle_(p, null);
+  /* JSONP: 브라우저 앱은 <script> 태그로 load/stats 를 부르고 callback= 을 붙입니다.
+     null 로 넘기면 래퍼 없이 JSON 이 와서 앱이 "불러오기 실패"로 떨어집니다. */
+  return handle_(p, p.callback);
 }
 
 function doPost(e) {
@@ -154,7 +156,8 @@ function weight_(st) {
   var p = st.progress ? Object.keys(st.progress).length : 0;
   var a = st.attempts && st.attempts.length ? st.attempts.length : 0;
   var c = st.custom && st.custom.length ? st.custom.length : 0;
-  return a + p * 3 + c * 5 + (st.xp ? 1 : 0);
+  var v = st.saved ? Object.keys(st.saved).length : 0;
+  return a + p * 3 + c * 5 + v * 2 + (st.xp ? 1 : 0);
 }
 
 function load_() {
