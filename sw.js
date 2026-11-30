@@ -1,5 +1,5 @@
 /* Pobi English — 오프라인 캐시 (앱 껍데기만, 데이터는 localStorage/시트) */
-var CACHE = 'pobi-english-v1.1.1';
+var CACHE = 'pobi-english-v1.1.2';
 var ASSETS = [
   './',
   'index.html',
