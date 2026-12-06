@@ -72,18 +72,21 @@
   }
 
   var S = blankState();
-  var sheetCfg = { url: '', lastSync: '', status: 'off' };
+  var sheetCfg = { url: '', lastSync: '', status: 'off', pendingAt: '', saveAt: '' };
   var view = { tab: 'home', dictTab: 'stages', stageFilter: 0, session: null };
 
   function loadLocal() {
     try {
       var raw = localStorage.getItem(LS_STATE);
-      if (!raw) return;
-      var o = JSON.parse(raw);
-      if (!o || typeof o !== 'object') return;
-      S = mergeStates(blankState(), o, false);
-      S.attempts = (S.attempts || []).slice(-3000);
+      if (raw) {
+        var o = JSON.parse(raw);
+        if (o && typeof o === 'object') {
+          S = mergeStates(blankState(), o, false);
+          S.attempts = (S.attempts || []).slice(-3000);
+        }
+      }
     } catch (e) { console.warn('저장된 기록을 읽지 못했습니다.', e); }
+    /* 기록이 아직 없어도 시트 주소는 읽습니다(새 기기에서 링크로 열었을 때 바로 불러오도록). */
     try {
       var u = localStorage.getItem(LS_SHEET);
       if (u) sheetCfg.url = u;
@@ -1049,7 +1052,12 @@
     html += '<div class="card set-card">' +
       '<div class="set-row"><div class="set-ico">☁️</div><div class="grow">' +
       '<div class="set-title">구글 시트 자동 동기화</div>' +
-      '<div class="set-desc">' + (linked ? (sheetCfg.status === 'on' ? '연결됨 · 마지막 동기화 ' + esc(sheetCfg.lastSync || '–') : '연결됨 · 동기화 대기') : '웹앱 주소를 넣으면 자동으로 불러오고 저장해요') + '</div></div>' +
+      '<div class="set-desc">' + (linked
+        ? (sheetCfg.status === 'on' ? (sheetCfg.saveAt ? '연결됨 · 시트 저장 확인됨 ' + esc(sheetCfg.saveAt) : '연결됨 · 마지막 동기화 ' + esc(sheetCfg.lastSync || '–'))
+          : sheetCfg.status === 'saving' ? '연결됨 · 시트에 저장하는 중…'
+          : sheetCfg.status === 'local' ? '기기에만 저장됨 · 시트 저장을 확인하지 못했어요'
+          : '연결됨 · 동기화 대기')
+        : '웹앱 주소를 넣으면 자동으로 불러오고 저장해요') + '</div></div>' +
       '<div class="set-value">' + (linked ? 'ON' : 'OFF') + '</div></div>' +
       '<div style="padding:0 0 16px">' +
       '<input class="input" id="sheet-url" placeholder="https://script.google.com/macros/s/.../exec" value="' + esc(sheetCfg.url) + '">' +
@@ -1058,6 +1066,7 @@
       '<button class="btn sm ghost grow" data-act="syncNow">지금 동기화</button>' +
       '</div>' +
       '<button class="btn sm ghost" style="margin-top:8px" data-act="copyLink">🔗 이 페이지 링크 복사</button>' +
+      (linked && sheetCfg.status === 'local' ? '<button class="btn sm soft" style="margin-top:8px" data-act="retrySheet">↻ 시트에 다시 보내기</button>' : '') +
       '</div></div>';
 
     html += '<div class="card set-card" style="margin-top:10px">' +
@@ -1582,6 +1591,8 @@
   }
   function pushSheet(silent) {
     if (!sheetCfg.url) { if (!silent) toast('먼저 시트를 연결해 주세요'); return; }
+    var sentAt = (S.meta && S.meta.updated) || nowISO();
+    sheetCfg.pendingAt = sentAt;
     var payload = {
       action: 'save',
       state: S,
@@ -1589,19 +1600,59 @@
       client: 'pwa',
       version: APP_VERSION
     };
+    sheetCfg.status = 'saving';
+    if (view.tab === 'set') renderSettings();
     fetch(sheetCfg.url, {
       method: 'POST', mode: 'no-cors',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(payload)
     }).then(function () {
-      sheetCfg.status = 'on';
-      sheetCfg.lastSync = new Date().toTimeString().slice(0, 5);
+      /* no-cors POST 는 성공·실패를 알려 주지 않으므로, 보낸 뒤 action=load 로 실제 반영을 확인합니다. */
+      verifySheetSave(sentAt, silent);
+    }).catch(function (e) {
+      sheetCfg.status = 'local';
       saveLocalOnly();
       if (view.tab === 'set') renderSettings();
-    }).catch(function (e) {
       if (!silent) toast('저장 실패 — 네트워크를 확인해 주세요');
       console.warn('sheet save', e);
     });
+  }
+
+  /** 시트에 보낸 상태가 반영됐는지 확인합니다.
+   *  action=load로 받은 state.meta.updated 가 보낸 시각 이상이면 확인된 것으로 봅니다. */
+  function verifySheetSave(sentAt, silent) {
+    if (!sheetCfg.url) return;
+    var tries = 0;
+    function attempt() {
+      jsonp(sheetCfg.url, { action: 'load' }).then(function (res) {
+        var remote = res && res.state;
+        if (typeof remote === 'string') { try { remote = JSON.parse(remote); } catch (e) { remote = null; } }
+        var at = remote && remote.meta && remote.meta.updated;
+        if (at && String(at) >= String(sentAt)) {
+          sheetCfg.status = 'on';
+          sheetCfg.lastSync = new Date().toTimeString().slice(0, 5);
+          sheetCfg.saveAt = sheetCfg.lastSync;
+          sheetCfg.pendingAt = '';
+          saveLocalOnly();
+          if (view.tab === 'set') renderSettings();
+          if (!silent) toast('시트 저장 확인됨');
+          return;
+        }
+        retry();
+      }).catch(retry);
+    }
+    function retry() {
+      tries++;
+      if (tries >= 2) {
+        sheetCfg.status = 'local';
+        saveLocalOnly();
+        if (view.tab === 'set') renderSettings();
+        toast('기기에만 저장됨 — 시트 저장을 확인하지 못했어요');
+        return;
+      }
+      setTimeout(attempt, tries ? 1500 : 800);
+    }
+    attempt();
   }
 
   function saveLocalOnly() {
@@ -1880,6 +1931,10 @@
       case 'syncNow':
         if (!sheetCfg.url) { toast('먼저 시트를 연결해 주세요'); break; }
         pullSheet(false).then(function () { pushSheet(false); });
+        break;
+      case 'retrySheet':
+        if (!sheetCfg.url) { toast('먼저 시트를 연결해 주세요'); break; }
+        pushSheet(false);
         break;
       case 'copyLink':
         if (!sheetCfg.url) { toast('시트를 먼저 연결하면 링크가 만들어져요'); break; }
